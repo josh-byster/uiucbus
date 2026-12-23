@@ -10,22 +10,43 @@ import type { Departure, StopPoint } from "@/lib/types"
 interface DepartureRowProps {
   departure: Departure
   stopPoint?: StopPoint
+  /** Current time by CUMTD's clock, in epoch ms */
+  now: number
 }
 
-export function DepartureRow({ departure, stopPoint }: DepartureRowProps) {
+/**
+ * Split "17W Cherry" into its posted route code and name. The API's separate
+ * direction field can be null or "N/A", so it can't be relied on for the code.
+ */
+function splitHeadsign(headsign: string, routeName: string) {
+  const [code, ...rest] = headsign.trim().split(/\s+/)
+  return rest.length > 0 && code.startsWith(routeName)
+    ? { code, name: rest.join(" ") }
+    : { code: routeName, name: headsign }
+}
+
+export function DepartureRow({ departure, stopPoint, now }: DepartureRowProps) {
   const [dialogOpen, setDialogOpen] = useState(false)
 
-  const isArriving = departure.expected_mins <= 1
+  // Round down: better to be a little early to the stop than to miss the bus
+  const minutes = Math.floor(
+    (new Date(departure.expected).getTime() - now) / 60_000
+  )
+  const isArriving = minutes < 1
+  const isLive = departure.is_monitored && !!departure.vehicle_id
 
-  const routeNum = departure.route.route_short_name || departure.route.route_id
-  const dirLetter = departure.trip?.direction?.[0] ?? ""
-  const badgeLabel = `${routeNum}${dirLetter}`
-  const headsign = departure.headsign.replace(/^\S+\s+/, "")
-  const destinationName = departure.destination
-    ? getStopName(departure.destination.stop_id)
-    : undefined
+  const { code, name } = splitHeadsign(
+    departure.headsign,
+    departure.route.route_short_name || departure.route.route_id
+  )
+  // Prefer the posted destination. A trip's last stop can differ from it, e.g.
+  // on loops, where it's back where the bus started.
+  const destinationName =
+    departure.trip?.trip_headsign ||
+    (departure.destination && getStopName(departure.destination.stop_id))
 
   const expectedTime = new Date(departure.expected).toLocaleTimeString([], {
+    timeZone: "America/Chicago",
     hour: "numeric",
     minute: "2-digit",
   })
@@ -41,18 +62,21 @@ export function DepartureRow({ departure, stopPoint }: DepartureRowProps) {
             color: `#${departure.route.route_text_color}`,
           }}
         >
-          {badgeLabel}
+          {code}
         </div>
 
         {/* Destination info */}
         <div className="min-w-0 flex-1">
-          <p className="truncate leading-tight font-semibold">{headsign}</p>
+          <p className="truncate leading-tight font-semibold">{name}</p>
           {destinationName && (
             <p className="mt-0.5 truncate text-xs text-muted-foreground">
               to {destinationName}
             </p>
           )}
-          <p className="mt-0.5 text-xs text-muted-foreground">{expectedTime}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {expectedTime}
+            {!isLive && " · Scheduled, not tracked live"}
+          </p>
         </div>
 
         {/* ETA */}
@@ -64,7 +88,7 @@ export function DepartureRow({ departure, stopPoint }: DepartureRowProps) {
           ) : (
             <div className="flex items-baseline gap-0.5">
               <span className="text-2xl leading-none font-bold tabular-nums">
-                {departure.expected_mins}
+                {minutes}
               </span>
               <span className="text-xs text-muted-foreground">min</span>
             </div>
@@ -77,19 +101,22 @@ export function DepartureRow({ departure, stopPoint }: DepartureRowProps) {
           size="icon"
           className="shrink-0 text-muted-foreground opacity-60 transition-opacity group-hover:opacity-100 hover:opacity-100"
           onClick={() => setDialogOpen(true)}
+          disabled={!departure.vehicle_id}
           aria-label="Show bus location"
         >
           <MapPin className="h-4 w-4" />
         </Button>
       </div>
 
-      <BusLocationDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        vehicleId={departure.vehicle_id}
-        headsign={departure.headsign}
-        stopPoint={stopPoint}
-      />
+      {departure.vehicle_id && (
+        <BusLocationDialog
+          open={dialogOpen}
+          onOpenChange={setDialogOpen}
+          vehicleId={departure.vehicle_id}
+          headsign={departure.headsign}
+          stopPoint={stopPoint}
+        />
+      )}
     </>
   )
 }

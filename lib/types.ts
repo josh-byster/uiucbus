@@ -36,8 +36,14 @@ export interface Departure {
   route: Route
   scheduled: string
   stop_id: string
-  trip: { trip_id: string; direction: string; route_id: string }
-  vehicle_id: string
+  trip: {
+    trip_id: string
+    trip_headsign?: string
+    direction: string | null
+    route_id: string
+  } | null
+  /** Null when no live bus is assigned, i.e. the times are timetable only. */
+  vehicle_id: string | null
 }
 
 export interface Vehicle {
@@ -64,6 +70,8 @@ export interface SavedStop {
 // API response wrappers
 export interface DeparturesResponse {
   status: { code: number; msg: string }
+  /** When CUMTD generated the response. */
+  time?: string
   departures: Departure[]
 }
 

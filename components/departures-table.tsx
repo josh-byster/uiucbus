@@ -13,6 +13,8 @@ interface DeparturesTableProps {
 }
 
 const POLL_INTERVAL = 30_000
+// Once data is this old, drop buses that should already have left
+const STALE_AFTER_SECONDS = 60
 
 export function DeparturesTable({
   stopId,
@@ -24,6 +26,7 @@ export function DeparturesTable({
   const [error, setError] = useState<string | null>(null)
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const [secondsAgo, setSecondsAgo] = useState(0)
+  const [serverTime, setServerTime] = useState(0)
   const [pullDistance, setPullDistance] = useState(0)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const touchStartY = useRef(0)
@@ -53,6 +56,9 @@ export function DeparturesTable({
       const data = await res.json()
       setDepartures(data.departures || [])
       setError(null)
+      // Count down from CUMTD's clock; the phone's may be wrong
+      setServerTime(data.time ? new Date(data.time).getTime() : Date.now())
+      setSecondsAgo(0)
       setLastUpdated(new Date())
     } catch {
       setError("Failed to load departures.")
@@ -118,6 +124,12 @@ export function DeparturesTable({
     touchStartY.current = 0
   }, [pullDistance, fetchDepartures])
 
+  const now = serverTime + secondsAgo * 1000
+  const visibleDepartures =
+    secondsAgo > STALE_AFTER_SECONDS
+      ? departures.filter((dep) => new Date(dep.expected).getTime() >= now)
+      : departures
+
   if (loading) {
     return (
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
@@ -147,9 +159,9 @@ export function DeparturesTable({
     )
   }
 
-  // With no data yet, the error is all there is to show. Otherwise keep the
-  // last departures on screen and flag that they may be out of date.
-  if (error && !lastUpdated) {
+  // Keep the last departures on screen and flag that they may be out of date.
+  // With none to show, don't claim there are no buses: we just don't know.
+  if (error && visibleDepartures.length === 0) {
     return (
       <div className="flex flex-col items-center gap-3 py-8">
         <p className="text-sm text-destructive">{error}</p>
@@ -191,7 +203,7 @@ export function DeparturesTable({
         </p>
       )}
 
-      {departures.length === 0 ? (
+      {visibleDepartures.length === 0 ? (
         <div className="flex flex-col items-center gap-3 py-16">
           <div className="rounded-full bg-muted p-4">
             <BusFront className="h-8 w-8 text-muted-foreground" />
@@ -199,16 +211,17 @@ export function DeparturesTable({
           <div className="text-center">
             <p className="font-medium">No upcoming departures</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Buses may not be running at this time.
+              No buses are due here in the next hour.
             </p>
           </div>
         </div>
       ) : (
         <div className="space-y-2">
-          {departures.map((dep) => (
+          {visibleDepartures.map((dep) => (
             <DepartureRow
               key={`${dep.vehicle_id}-${dep.trip?.trip_id}-${dep.stop_id}-${dep.scheduled}`}
               departure={dep}
+              now={now}
               stopPoint={stopPoints.find((sp) => sp.stop_id === dep.stop_id)}
             />
           ))}
