@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Bus, ChevronDown, Clock, MapPin, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -28,6 +29,7 @@ const DEFAULT_STOPS = [
 ]
 
 export function Navbar() {
+  const router = useRouter()
   const [savedStops, setSavedStops] = useState<SavedStop[]>([])
 
   useEffect(() => {
@@ -109,7 +111,12 @@ export function Navbar() {
                     <DropdownMenuItem
                       key={stop.id}
                       className="group flex items-center gap-3 px-3 py-2.5"
-                      onSelect={(e) => e.preventDefault()}
+                      onClick={(e) => {
+                        // Keyboard selection lands on the item, not the link
+                        if (!(e.target as Element).closest("a")) {
+                          router.push(`/track/${stop.id}`)
+                        }
+                      }}
                     >
                       <Link
                         href={`/track/${stop.id}`}
@@ -128,6 +135,8 @@ export function Navbar() {
                         </div>
                       </Link>
                       <button
+                        type="button"
+                        aria-label={`Remove ${stop.name} from recents`}
                         onClick={(e) => {
                           e.stopPropagation()
                           removeSavedStop(stop.id)
@@ -135,7 +144,7 @@ export function Navbar() {
                             prev.filter((s) => s.id !== stop.id)
                           )
                         }}
-                        className="shrink-0 rounded-md p-1 text-muted-foreground/0 transition-colors group-hover:text-muted-foreground/50 hover:bg-destructive/10 hover:text-destructive"
+                        className="shrink-0 rounded-md p-1 text-muted-foreground/50 transition-colors hover:bg-destructive/10 hover:text-destructive"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>

@@ -102,7 +102,7 @@ export default function RootLayout({
             Champaign-Urbana Mass Transit District.
             <br />
             <a
-              href="https://github.com/josh-byster/bus-tracker"
+              href="https://github.com/josh-byster/uiucbus"
               target="_blank"
               rel="noopener noreferrer"
               className="underline transition-colors hover:text-foreground"

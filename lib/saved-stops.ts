@@ -7,31 +7,39 @@ export function getSavedStops(): SavedStop[] {
   if (typeof window === "undefined") return []
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    return raw ? JSON.parse(raw) : []
+    const stops = raw ? JSON.parse(raw) : []
+    return Array.isArray(stops) ? stops : []
   } catch {
     return []
   }
+}
+
+function writeSavedStops(stops: SavedStop[]) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(stops))
+  } catch {
+    // Storage can be full or blocked; recents are optional, so carry on.
+    return
+  }
+  window.dispatchEvent(new Event("storage"))
 }
 
 export function addSavedStop(stop: SavedStop): SavedStop[] {
   const stops = getSavedStops().filter((s) => s.id !== stop.id)
   stops.unshift(stop)
   const updated = stops.slice(0, MAX_SAVED)
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
-  window.dispatchEvent(new Event("storage"))
+  writeSavedStops(updated)
   return updated
 }
 
 export function removeSavedStop(stopId: string): SavedStop[] {
   const updated = getSavedStops().filter((s) => s.id !== stopId)
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
-  window.dispatchEvent(new Event("storage"))
+  writeSavedStops(updated)
   return updated
 }
 
 export function clearSavedStops(): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify([]))
-  window.dispatchEvent(new Event("storage"))
+  writeSavedStops([])
 }
 
 export function isStopSaved(stopId: string): boolean {

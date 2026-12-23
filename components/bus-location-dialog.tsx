@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog"
 import type { Vehicle, StopPoint } from "@/lib/types"
 import { getStopName } from "@/lib/stops"
+import { formatSecondsAgo } from "@/lib/utils"
 
 interface BusLocationDialogProps {
   open: boolean
@@ -33,11 +34,20 @@ export function BusLocationDialog({
   const [error, setError] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
 
-  const fetchVehicle = useCallback(() => {
-    if (!vehicleId) return
-    fetch(`/api/vehicle?vehicle_id=${vehicleId}`, { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data) => {
+  // Fetch on open + poll every 10s
+  useEffect(() => {
+    if (!open || !vehicleId) return
+    let cancelled = false
+
+    async function fetchVehicle() {
+      try {
+        const res = await fetch(
+          `/api/vehicle?vehicle_id=${encodeURIComponent(vehicleId)}`,
+          { cache: "no-store" }
+        )
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const data = await res.json()
+        if (cancelled) return
         if (data.vehicles?.length > 0) {
           setNow(Date.now())
           setVehicle(data.vehicles[0])
@@ -45,19 +55,18 @@ export function BusLocationDialog({
         } else {
           setError("Vehicle location not available.")
         }
-      })
-      .catch(() => {
-        setError("Failed to fetch vehicle location.")
-      })
-  }, [vehicleId])
+      } catch {
+        if (!cancelled) setError("Failed to fetch vehicle location.")
+      }
+    }
 
-  // Fetch on open + poll every 10s
-  useEffect(() => {
-    if (!open || !vehicleId) return
     fetchVehicle()
     const interval = setInterval(fetchVehicle, 10_000)
-    return () => clearInterval(interval)
-  }, [open, vehicleId, fetchVehicle])
+    return () => {
+      cancelled = true
+      clearInterval(interval)
+    }
+  }, [open, vehicleId])
 
   // Derive loading from fetch state: loading when open + vehicleId set but no result yet
   const isLoading = open && !!vehicleId && !vehicle && !error
@@ -81,7 +90,7 @@ export function BusLocationDialog({
     : null
 
   const lastUpdated = vehicle?.last_updated
-    ? `${Math.max(0, Math.round((now - new Date(vehicle.last_updated).getTime()) / 1000))}s ago`
+    ? formatSecondsAgo((now - new Date(vehicle.last_updated).getTime()) / 1000)
     : null
 
   // base-ui onOpenChange passes (open, eventDetails) — wrap to match our prop type
@@ -109,11 +118,12 @@ export function BusLocationDialog({
           </div>
         )}
 
-        {error && (
+        {/* A failed poll keeps showing the last known position */}
+        {error && !vehicle && (
           <p className="py-4 text-center text-sm text-destructive">{error}</p>
         )}
 
-        {!isLoading && !error && vehicle && (
+        {vehicle && (
           <div className="space-y-4">
             {mapUrl && (
               <Image

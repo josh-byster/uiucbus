@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import Image from "next/image"
+import { usePathname } from "next/navigation"
 import { ChevronLeft, RefreshCw } from "lucide-react"
 import { StopSearch } from "@/components/stop-search"
 import { SavedStops } from "@/components/saved-stops"
@@ -9,7 +10,22 @@ import { NearestStopsDialog } from "@/components/nearest-stops-dialog"
 import { DeparturesTable } from "@/components/departures-table"
 import { Button } from "@/components/ui/button"
 import { addSavedStop } from "@/lib/saved-stops"
+import { formatSecondsAgo } from "@/lib/utils"
+import { getStopName } from "@/lib/stops"
 import type { StopSearchEntry } from "@/lib/types"
+
+const DEFAULT_TITLE =
+  "UIUC Bus Tracker — Real-Time Champaign-Urbana Bus Departures"
+
+function stopIdFromPath(pathname: string): string | null {
+  const id = pathname.match(/^\/track\/([^/]+)/)?.[1]
+  if (!id) return null
+  try {
+    return decodeURIComponent(id)
+  } catch {
+    return id
+  }
+}
 
 interface UnifiedHomeProps {
   initialStop?: StopSearchEntry
@@ -17,14 +33,31 @@ interface UnifiedHomeProps {
 
 export function UnifiedHome({ initialStop }: UnifiedHomeProps) {
   const [nearestOpen, setNearestOpen] = useState(false)
-  const [selectedStop, setSelectedStop] = useState<StopSearchEntry | null>(
-    initialStop ?? null
-  )
-  const [updatedAgo, setUpdatedAgo] = useState(0)
+  const [updatedAgo, setUpdatedAgo] = useState<number | null>(null)
   const refreshRef = useRef<(() => void) | null>(null)
 
+  // The URL is the source of truth for the selected stop, so links, search and
+  // browser back/forward can't get out of step with what's on screen.
+  const stopId = stopIdFromPath(usePathname())
+  const stopName = !stopId
+    ? null
+    : initialStop?.stop_id === stopId
+      ? initialStop.stop_name
+      : (getStopName(stopId) ?? stopId)
+
+  useEffect(() => {
+    if (stopId && stopName) addSavedStop({ id: stopId, name: stopName })
+  }, [stopId, stopName])
+
+  // In-page navigation doesn't re-run the server metadata
+  useEffect(() => {
+    document.title = stopName
+      ? `${stopName} — Live Departures | UIUC Bus Tracker`
+      : DEFAULT_TITLE
+  }, [stopName])
+
   const handleStatusChange = useCallback(
-    (seconds: number, refresh: () => void) => {
+    (seconds: number | null, refresh: () => void) => {
       setUpdatedAgo(seconds)
       refreshRef.current = refresh
     },
@@ -32,31 +65,17 @@ export function UnifiedHome({ initialStop }: UnifiedHomeProps) {
   )
 
   const handleSelect = useCallback((stop: StopSearchEntry) => {
-    setSelectedStop(stop)
-    addSavedStop({ id: stop.stop_id, name: stop.stop_name })
     window.history.pushState(null, "", `/track/${stop.stop_id}`)
   }, [])
 
   const handleBack = useCallback(() => {
-    setSelectedStop(null)
     window.history.pushState(null, "", "/")
   }, [])
 
-  // Handle browser back/forward
-  useEffect(() => {
-    const onPopState = () => {
-      if (window.location.pathname === "/") {
-        setSelectedStop(null)
-      }
-    }
-    window.addEventListener("popstate", onPopState)
-    return () => window.removeEventListener("popstate", onPopState)
-  }, [])
-
-  const isTracking = !!selectedStop
+  const isTracking = stopId !== null
 
   return (
-    <div className="relative flex h-[calc(100vh-3.5rem)] flex-col items-center overflow-hidden px-4">
+    <div className="relative flex h-[calc(100dvh-3.5rem)] flex-col items-center overflow-hidden px-4">
       {/* Background — always full height */}
       <div className="absolute inset-0 -z-10">
         <Image
@@ -115,33 +134,34 @@ export function UnifiedHome({ initialStop }: UnifiedHomeProps) {
                   size="icon"
                   className="h-8 w-8"
                   onClick={handleBack}
+                  aria-label="Back to search"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
-                <h2 className="text-lg font-bold tracking-tight">
-                  {selectedStop.stop_name}
-                </h2>
+                <h2 className="text-lg font-bold tracking-tight">{stopName}</h2>
               </div>
               <div className="flex items-center gap-1">
-                <span className="text-xs text-muted-foreground">
-                  {updatedAgo}s ago
-                </span>
+                {updatedAgo !== null && (
+                  <span className="text-xs text-muted-foreground">
+                    {formatSecondsAgo(updatedAgo)}
+                  </span>
+                )}
                 <Button
                   variant="ghost"
                   size="icon"
                   className="h-8 w-8"
                   onClick={() => refreshRef.current?.()}
+                  aria-label="Refresh departures"
                 >
                   <RefreshCw className="h-4 w-4" />
                 </Button>
               </div>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              <DeparturesTable
-                stopId={selectedStop.stop_id}
-                onStatusChange={handleStatusChange}
-              />
-            </div>
+            <DeparturesTable
+              key={stopId}
+              stopId={stopId}
+              onStatusChange={handleStatusChange}
+            />
           </div>
         </div>
       )}

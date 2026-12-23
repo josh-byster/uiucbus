@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { BusFront, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DepartureRow } from "@/components/departure-row"
+import { formatSecondsAgo } from "@/lib/utils"
 import type { Departure, StopPoint } from "@/lib/types"
 
 interface DeparturesTableProps {
   stopId: string
-  onStatusChange?: (secondsAgo: number, refresh: () => void) => void
+  onStatusChange?: (secondsAgo: number | null, refresh: () => void) => void
 }
 
 const POLL_INTERVAL = 30_000
@@ -30,7 +31,9 @@ export function DeparturesTable({
 
   // Fetch stop points once for map pins
   useEffect(() => {
-    fetch(`/api/stop?stop_id=${stopId}`, { cache: "no-store" })
+    fetch(`/api/stop?stop_id=${encodeURIComponent(stopId)}`, {
+      cache: "no-store",
+    })
       .then((res) => res.json())
       .then((data) => {
         if (data.stops?.[0]?.stop_points) {
@@ -42,9 +45,11 @@ export function DeparturesTable({
 
   const fetchDepartures = useCallback(async () => {
     try {
-      const res = await fetch(`/api/departures?stop_id=${stopId}`, {
-        cache: "no-store",
-      })
+      const res = await fetch(
+        `/api/departures?stop_id=${encodeURIComponent(stopId)}`,
+        { cache: "no-store" }
+      )
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
       setDepartures(data.departures || [])
       setError(null)
@@ -56,13 +61,25 @@ export function DeparturesTable({
     }
   }, [stopId])
 
-  // Initial fetch + polling
+  // Initial fetch + polling. Pause while the tab is hidden and refresh as soon
+  // as it's visible again, so unlocking a phone never shows old times.
   useEffect(() => {
-    setLoading(true)
+    const refreshIfVisible = () => {
+      if (!document.hidden) fetchDepartures()
+    }
     fetchDepartures()
-    const interval = setInterval(fetchDepartures, POLL_INTERVAL)
-    return () => clearInterval(interval)
+    const interval = setInterval(refreshIfVisible, POLL_INTERVAL)
+    document.addEventListener("visibilitychange", refreshIfVisible)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener("visibilitychange", refreshIfVisible)
+    }
   }, [fetchDepartures])
+
+  // Give the parent a working refresh, and clear the previous stop's age
+  useEffect(() => {
+    onStatusChange?.(null, fetchDepartures)
+  }, [onStatusChange, fetchDepartures])
 
   // "Updated X seconds ago" ticker — report to parent if callback provided
   useEffect(() => {
@@ -88,9 +105,7 @@ export function DeparturesTable({
   const handleTouchMove = useCallback((e: React.TouchEvent) => {
     if (!touchStartY.current) return
     const delta = e.touches[0].clientY - touchStartY.current
-    if (delta > 0) {
-      setPullDistance(Math.min(delta * 0.5, 120))
-    }
+    setPullDistance(Math.min(Math.max(delta * 0.5, 0), 120))
   }, [])
 
   const handleTouchEnd = useCallback(async () => {
@@ -105,7 +120,7 @@ export function DeparturesTable({
 
   if (loading) {
     return (
-      <div className="space-y-2">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
         {Array.from({ length: 4 }).map((_, i) => (
           <div
             key={i}
@@ -132,7 +147,9 @@ export function DeparturesTable({
     )
   }
 
-  if (error) {
+  // With no data yet, the error is all there is to show. Otherwise keep the
+  // last departures on screen and flag that they may be out of date.
+  if (error && !lastUpdated) {
     return (
       <div className="flex flex-col items-center gap-3 py-8">
         <p className="text-sm text-destructive">{error}</p>
@@ -147,6 +164,7 @@ export function DeparturesTable({
   return (
     <div
       ref={containerRef}
+      className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
@@ -167,6 +185,12 @@ export function DeparturesTable({
         </div>
       )}
 
+      {error && (
+        <p role="alert" className="pb-3 text-center text-sm text-destructive">
+          Couldn&apos;t refresh. These times may be out of date.
+        </p>
+      )}
+
       {departures.length === 0 ? (
         <div className="flex flex-col items-center gap-3 py-16">
           <div className="rounded-full bg-muted p-4">
@@ -183,7 +207,7 @@ export function DeparturesTable({
         <div className="space-y-2">
           {departures.map((dep) => (
             <DepartureRow
-              key={`${dep.vehicle_id}-${dep.trip.trip_id}`}
+              key={`${dep.vehicle_id}-${dep.trip?.trip_id}-${dep.stop_id}-${dep.scheduled}`}
               departure={dep}
               stopPoint={stopPoints.find((sp) => sp.stop_id === dep.stop_id)}
             />
@@ -193,7 +217,7 @@ export function DeparturesTable({
 
       {!onStatusChange && lastUpdated && (
         <div className="mt-4 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-          <span>Updated {secondsAgo}s ago</span>
+          <span>Updated {formatSecondsAgo(secondsAgo)}</span>
           <Button
             variant="ghost"
             size="icon"

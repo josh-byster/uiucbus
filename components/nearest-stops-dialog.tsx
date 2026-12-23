@@ -9,7 +9,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { addSavedStop } from "@/lib/saved-stops"
 import type { Stop } from "@/lib/types"
 
 interface NearestStopsDialogProps {
@@ -24,7 +23,10 @@ export function NearestStopsDialog({
   const router = useRouter()
   const [stops, setStops] = useState<Stop[]>([])
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{
+    title: string
+    hint: string
+  } | null>(null)
   const [showAll, setShowAll] = useState(false)
 
   useEffect(() => {
@@ -35,33 +37,66 @@ export function NearestStopsDialog({
     setStops([])
     setShowAll(false)
 
+    if (!navigator.geolocation) {
+      setError({
+        title: "Location isn't available.",
+        hint: "Your browser doesn't support location on this page.",
+      })
+      setLoading(false)
+      return
+    }
+
+    // Ignore results that arrive after the dialog is closed or reopened
+    let cancelled = false
+
     navigator.geolocation.getCurrentPosition(
       async (position) => {
+        if (cancelled) return
         try {
           const { latitude, longitude } = position.coords
           const res = await fetch(
             `/api/nearest?lat=${latitude}&lon=${longitude}`,
             { cache: "no-store" }
           )
+          if (!res.ok) throw new Error(`HTTP ${res.status}`)
           const data = await res.json()
+          if (cancelled) return
           setStops(data.stops || [])
         } catch {
-          setError("Failed to fetch nearby stops.")
+          if (cancelled) return
+          setError({
+            title: "Failed to fetch nearby stops.",
+            hint: "Please try again in a moment.",
+          })
         } finally {
-          setLoading(false)
+          if (!cancelled) setLoading(false)
         }
       },
-      () => {
-        setError("Location services are not enabled.")
+      (positionError) => {
+        if (cancelled) return
+        setError(
+          positionError.code === positionError.PERMISSION_DENIED
+            ? {
+                title: "Location services are not enabled.",
+                hint: "Please enable location access in your browser settings and try again.",
+              }
+            : {
+                title: "Couldn't find your location.",
+                hint: "Please try again in a moment.",
+              }
+        )
         setLoading(false)
       },
-      { enableHighAccuracy: false, timeout: 5000 }
+      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 60_000 }
     )
+
+    return () => {
+      cancelled = true
+    }
   }, [open])
 
   const handleStopClick = useCallback(
     (stop: Stop) => {
-      addSavedStop({ id: stop.stop_id, name: stop.stop_name })
       onOpenChange(false)
       router.push(`/track/${stop.stop_id}`)
     },
@@ -100,11 +135,8 @@ export function NearestStopsDialog({
               <MapPin className="h-6 w-6 text-muted-foreground" />
             </div>
             <div className="text-center">
-              <p className="font-medium">{error}</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Please enable location access in your browser settings and try
-                again.
-              </p>
+              <p className="font-medium">{error.title}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{error.hint}</p>
             </div>
           </div>
         )}

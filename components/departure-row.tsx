@@ -18,10 +18,12 @@ export function DepartureRow({ departure, stopPoint }: DepartureRowProps) {
   const isArriving = departure.expected_mins <= 1
 
   const routeNum = departure.route.route_short_name || departure.route.route_id
-  const dirLetter = departure.trip.direction?.[0] ?? ""
+  const dirLetter = departure.trip?.direction?.[0] ?? ""
   const badgeLabel = `${routeNum}${dirLetter}`
   const headsign = departure.headsign.replace(/^\S+\s+/, "")
-  const destinationName = getStopName(departure.destination.stop_id)
+  const destinationName = departure.destination
+    ? getStopName(departure.destination.stop_id)
+    : undefined
 
   const expectedTime = new Date(departure.expected).toLocaleTimeString([], {
     hour: "numeric",

@@ -70,8 +70,8 @@ cd uiucbus
 npm install
 
 # Set up environment variables
-# Create a .env file with your CUMTD API key:
-#   CUMTD_API_KEY=your_key_here
+# Copy the example file, then fill in your CUMTD API key and Mapbox token:
+cp .env.local.example .env.local
 
 # Start the dev server (uses Turbopack)
 npm run dev

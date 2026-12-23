@@ -8,6 +8,7 @@ import type {
 const BASE_URL = "https://developer.mtd.org/api/v2.2/json"
 const API_KEY = process.env.CUMTD_API_KEY!
 const MAX_EXPECTED_MINS = 60
+const REQUEST_TIMEOUT_MS = 10_000
 
 async function cumtdFetch<T>(
   endpoint: string,
@@ -21,6 +22,7 @@ async function cumtdFetch<T>(
   }
 
   const res = await fetch(url.toString(), {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     ...(revalidate !== undefined
       ? { next: { revalidate } }
       : { cache: "no-store" }),

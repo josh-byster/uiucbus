@@ -1,10 +1,9 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { MapPin, Search, X } from "lucide-react"
 import { searchStops } from "@/lib/stops"
-import { addSavedStop } from "@/lib/saved-stops"
 import type { StopSearchEntry } from "@/lib/types"
 
 interface StopSearchProps {
@@ -22,6 +21,7 @@ export function StopSearch({
   autoFocusOnMobile,
 }: StopSearchProps) {
   const router = useRouter()
+  const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState("")
   const [focused, setFocused] = useState(false)
@@ -44,8 +44,9 @@ export function StopSearch({
 
   const handleSelect = useCallback(
     (stop: StopSearchEntry) => {
-      addSavedStop({ id: stop.stop_id, name: stop.stop_name })
       updateQuery("")
+      // Dismiss the on-screen keyboard so it doesn't cover the departures
+      inputRef.current?.blur()
       if (onSelect) {
         onSelect(stop)
       } else {
@@ -57,6 +58,10 @@ export function StopSearch({
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        updateQuery("")
+        return
+      }
       if (!showResults || results.length === 0) return
 
       if (e.key === "ArrowDown") {
@@ -70,7 +75,7 @@ export function StopSearch({
         handleSelect(results[activeIndex])
       }
     },
-    [showResults, results, activeIndex, handleSelect]
+    [showResults, results, activeIndex, handleSelect, updateQuery]
   )
 
   return (
@@ -87,13 +92,31 @@ export function StopSearch({
           value={query}
           onChange={(e) => updateQuery(e.target.value)}
           onFocus={() => setFocused(true)}
-          onBlur={() => setTimeout(() => setFocused(false), 200)}
+          onBlur={() => setFocused(false)}
           onKeyDown={handleKeyDown}
           placeholder="Search for a bus stop..."
-          className={`w-full bg-transparent outline-none placeholder:text-muted-foreground/60 ${compact ? "text-sm" : "text-base"}`}
+          aria-label="Search for a bus stop"
+          role="combobox"
+          aria-expanded={showResults}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={
+            showResults && results.length > 0
+              ? `${listId}-${activeIndex}`
+              : undefined
+          }
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="search"
+          className={`w-full bg-transparent outline-none placeholder:text-muted-foreground/60 ${compact ? "text-base sm:text-sm" : "text-base"}`}
         />
         {query && (
           <button
+            type="button"
+            aria-label="Clear search"
+            // Keep focus (and the mobile keyboard) in the input
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => updateQuery("")}
             className="shrink-0 text-muted-foreground hover:text-foreground"
           >
@@ -102,6 +125,7 @@ export function StopSearch({
         )}
         {onNearestClick && (
           <button
+            type="button"
             onClick={onNearestClick}
             className="shrink-0 rounded-full p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
             aria-label="Find nearest stops"
@@ -118,10 +142,21 @@ export function StopSearch({
               No stops found.
             </p>
           ) : (
-            <ul>
+            <ul
+              id={listId}
+              role="listbox"
+              className="max-h-[50dvh] overflow-y-auto"
+            >
               {results.map((stop, i) => (
-                <li key={stop.stop_id}>
+                <li
+                  key={stop.stop_id}
+                  id={`${listId}-${i}`}
+                  role="option"
+                  aria-selected={i === activeIndex}
+                >
                   <button
+                    type="button"
+                    tabIndex={-1}
                     onMouseDown={(e) => {
                       e.preventDefault()
                       handleSelect(stop)
