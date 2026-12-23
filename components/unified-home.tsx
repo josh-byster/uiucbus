@@ -93,6 +93,7 @@ export function UnifiedHome({ initialStop }: UnifiedHomeProps) {
           onNearestClick={() => setNearestOpen(true)}
           onSelect={handleSelect}
           compact={isTracking}
+          autoFocusOnMobile={!initialStop}
         />
       </div>
 

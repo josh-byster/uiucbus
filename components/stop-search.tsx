@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { MapPin, Search, X } from "lucide-react"
 import { searchStops } from "@/lib/stops"
@@ -11,17 +11,27 @@ interface StopSearchProps {
   onNearestClick?: () => void
   onSelect?: (stop: StopSearchEntry) => void
   compact?: boolean
+  /** Focus the input on page load on touch-first devices. */
+  autoFocusOnMobile?: boolean
 }
 
 export function StopSearch({
   onNearestClick,
   onSelect,
   compact,
+  autoFocusOnMobile,
 }: StopSearchProps) {
   const router = useRouter()
+  const inputRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState("")
   const [focused, setFocused] = useState(false)
   const [activeIndex, setActiveIndex] = useState(0)
+
+  useEffect(() => {
+    if (autoFocusOnMobile && window.matchMedia("(pointer: coarse)").matches) {
+      inputRef.current?.focus()
+    }
+  }, [autoFocusOnMobile])
 
   const results = useMemo(() => searchStops(query), [query])
 
@@ -72,6 +82,7 @@ export function StopSearch({
           className={`shrink-0 text-muted-foreground ${compact ? "h-4 w-4" : "h-5 w-5"}`}
         />
         <input
+          ref={inputRef}
           type="text"
           value={query}
           onChange={(e) => updateQuery(e.target.value)}
